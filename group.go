@@ -5,14 +5,17 @@ import (
 	"fmt"
 )
 
-// Startable is anything that can be started, such as a [Snapshot].
+// Startable is anything that can be started, such as a [Snapshot] or a [Value].
 type Startable interface {
 	// Start starts the item. Background work it leaves running must end when
 	// ctx is done.
 	Start(ctx context.Context) error
 }
 
-var _ Startable = (*Snapshot[string, struct{}])(nil)
+var (
+	_ Startable = (*Snapshot[string, struct{}])(nil)
+	_ Startable = (*Value[struct{}])(nil)
+)
 
 // Group starts several items in order. The zero value is ready to use.
 //

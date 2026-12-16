@@ -11,6 +11,9 @@ Generic auto-refreshing in-memory snapshots for Go.
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [Writing a Source](#writing-a-source)
+- [Refreshing on demand](#refreshing-on-demand)
+- [Guarding against partial data](#guarding-against-partial-data)
+- [Beyond maps: Value](#beyond-maps-value)
 - [Using with ports and adapters](#using-with-ports-and-adapters)
 - [Options](#options)
 - [Caveats](#caveats)
@@ -49,6 +52,9 @@ There are three roles:
 | **`Source`** | Knows *where* the data is and *how* to load it. You write one per data set. |
 | **`Snapshot`** | Keeps an up-to-date copy in memory. Provided by snapx, the same for every type. |
 | **Consumers** | Your code. They only call `Get` and know nothing about the origin. |
+
+For data that is not a simple map, [`Value`](#beyond-maps-value) plays the role of
+the `Snapshot` and holds any type.
 
 A **`Group`** ties them together at startup: it starts every snapshot, in order,
 before your service begins to work.
@@ -188,10 +194,14 @@ func main() {
 classDiagram
     direction LR
 
-    class Source~K, V~ {
+    class ValueSource~T~ {
         <<interface>>
-        +Load(ctx) (map[K]V, int64, error)
+        +Load(ctx) (T, int64, error)
         +Version(ctx) (int64, error)
+    }
+    class Source~K, V~ {
+        <<alias>>
+        ValueSource[map[K]V]
     }
     class Startable {
         <<interface>>
@@ -201,6 +211,17 @@ classDiagram
         +Start(ctx) error
         +Get(key K) (V, bool)
         +Len() int
+        +Refresh(ctx) error
+        +ForceRefresh(ctx) error
+        +Name() string
+        +Version() int64
+        +LastReload() time.Time
+    }
+    class Value~T~ {
+        +Start(ctx) error
+        +Load() T
+        +Refresh(ctx) error
+        +ForceRefresh(ctx) error
         +Name() string
         +Version() int64
         +LastReload() time.Time
@@ -214,6 +235,7 @@ classDiagram
         WithTTL(d)
         WithLogger(l)
         WithOnReload(fn)
+        WithMinRatio(r)
     }
     class ReloadInfo {
         +Name string
@@ -223,21 +245,28 @@ classDiagram
         +Err error
     }
 
-    Snapshot ..|> Startable : implements
+    Source ..> ValueSource : alias of
     Snapshot --> Source : loads from
+    Value --> ValueSource : loads from
+    Snapshot ..|> Startable : implements
+    Value ..|> Startable : implements
     Group o-- Startable : starts in order
     Option ..> Snapshot : configures, via New
-    Snapshot ..> ReloadInfo : passes to the WithOnReload hook
+    Option ..> Value : configures, via NewValue
+    Snapshot ..> ReloadInfo : passes to the hook
+    Value ..> ReloadInfo : passes to the hook
 ```
 
-`New` creates a `Snapshot` from a `Source` and any number of `Option`s. Anything
+`New` creates a `Snapshot` from a `Source` and any number of `Option`s, and
+`NewValue` does the same for a `Value` and a `ValueSource`. Anything
 with a `Start(ctx) error` method is a `Startable`, so your own components can go
 into a `Group` too.
 
 ### The life cycle
 
 `Start` blocks until the initial load finishes. If it returns nil, the data is
-there. From then on, a background loop checks the version once per TTL.
+there. From then on, a background loop checks the version once per TTL, or right
+away when you call `Refresh`.
 
 ```mermaid
 sequenceDiagram
@@ -261,7 +290,7 @@ sequenceDiagram
         Group-->>App: nil, ready to work
 
         par in the background
-            loop every TTL, until ctx is done
+            loop every TTL or Refresh, until ctx is done
                 Snapshot->>Source: Version(ctx)
                 Source-->>Snapshot: version, error
                 alt version changed
@@ -269,10 +298,10 @@ sequenceDiagram
                     Source-->>Snapshot: map, version, error
                     alt loaded
                         Snapshot->>Snapshot: swap the map atomically
-                    else error
+                    else error, or refused by WithMinRatio
                         Snapshot->>Snapshot: log it, keep the current data
                     end
-                else same version
+                else same version, or still the refused one
                     Snapshot->>Snapshot: nothing to do
                 else error
                     Snapshot->>Snapshot: log it, keep the current data
@@ -299,7 +328,8 @@ A few details:
 ### The atomic swap
 
 Readers never wait and never see a half-built map. The new map is built entirely
-on the side, and only then does the snapshot's pointer move to it.
+on the side, and only then does the snapshot's pointer move to it. The version
+and the load time move along with the data, in the same step.
 
 ```mermaid
 flowchart LR
@@ -322,13 +352,11 @@ During a reload both maps exist at once, so allow for about twice the memory.
 
 ## Writing a Source
 
-A `Source` is two methods:
+A `Source` is any type with these two methods:
 
 ```go
-type Source[K comparable, V any] interface {
-	Load(ctx context.Context) (map[K]V, int64, error)
-	Version(ctx context.Context) (int64, error)
-}
+Load(ctx context.Context) (map[K]V, int64, error)
+Version(ctx context.Context) (int64, error)
 ```
 
 **The version** is any `int64` that changes when the data changes. A common
@@ -336,8 +364,8 @@ choice is `max(updated_at)`. It does not have to grow: snapx reloads whenever
 the version is *different* from the one in memory, so it also recovers when the
 origin is restored from a backup and the version goes down.
 
-**`Version`** returns only the current version. It runs once per TTL, so keep it
-cheap.
+**`Version`** returns only the current version. It runs at least once per TTL, so
+keep it cheap.
 
 **`Load`** returns all the data and its version. Three rules:
 
@@ -434,6 +462,151 @@ group.Add(sites)
 handler := NewEventHandler(sites) // step 3
 ```
 
+## Refreshing on demand
+
+By default a change is noticed within one TTL. If the origin can tell you that
+something changed, call `Refresh` to check it right away:
+
+```go
+// Called by whatever tells your app that the sites have changed.
+func onSitesChanged(ctx context.Context, sites *snapx.Snapshot[string, postgres.Site]) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	if err := sites.Refresh(ctx); err != nil {
+		slog.Error("refresh sites", "err", err)
+	}
+}
+```
+
+The trigger is up to your app: a NATS or Kafka message, a webhook, a PostgreSQL
+`LISTEN/NOTIFY`, a signal. snapx does not depend on any of them. Keep the TTL as a
+safety net for notifications that get lost.
+
+`Refresh` does the same as the periodic check: it calls `Version`, and calls
+`Load` only if the version has changed. It is safe to call often and from many
+goroutines:
+
+- **Reloads never overlap**, whether they come from the TTL or from `Refresh`.
+- **You never get stale data.** A change made before the call is always taken
+  into account. If a reload is already running, it may have read the data before
+  your change, so `Refresh` waits for one more round.
+- **Calls are merged.** However many calls arrive during a reload, they share
+  that single extra round.
+
+```mermaid
+sequenceDiagram
+    participant A as Caller A
+    participant B as Callers B, C, D
+    participant Snapshot
+    participant Source
+
+    A->>Snapshot: Refresh(ctx)
+    Snapshot->>Source: Version(ctx), then Load(ctx)
+    Note over Source: the data changes again
+    B->>Snapshot: Refresh(ctx), during the reload
+    Source-->>Snapshot: data from before the change
+    Snapshot-->>A: nil
+    Note over Snapshot: one extra round for B, C and D
+    Snapshot->>Source: Version(ctx), then Load(ctx)
+    Source-->>Snapshot: data from after the change
+    Snapshot-->>B: nil
+```
+
+The `ctx` given to `Refresh` limits only how long the caller waits: the reload
+itself uses the context given to `Start`, so a caller that gives up does not
+affect the others. Until the initial load succeeds, `Refresh` returns
+`ErrNotStarted`. Once the context given to `Start` is done, it returns the error
+of that context.
+
+## Guarding against partial data
+
+Sometimes the origin answers without errors but with little data, for example
+while a table is being rebuilt. `WithMinRatio` refuses a reload that shrinks the
+data too much:
+
+```go
+sites := snapx.New("sites", src,
+	snapx.WithMinRatio(0.9), // refuse to lose more than 10% of the items
+)
+```
+
+When a reload is refused, the current data is kept, the refusal is logged, and
+the `WithOnReload` hook receives an error wrapping `ErrSizeDrop`.
+
+The refused version is remembered. While the source stays at that version, the
+data is **not** loaded again, and `Refresh` returns the same `ErrSizeDrop`. As soon
+as the version changes, the new data is evaluated.
+
+If the drop is legitimate, accept it with `ForceRefresh`, which always loads the
+data, without checking the version and ignoring `WithMinRatio`:
+
+```go
+if err := sites.Refresh(ctx); errors.Is(err, snapx.ErrSizeDrop) {
+	// After someone has confirmed that the drop is expected:
+	err = sites.ForceRefresh(ctx)
+}
+```
+
+```mermaid
+flowchart TB
+    R["TTL or Refresh"] --> V{"Has the version<br/>changed?"}
+    V -->|no| K["Keep the current data"]
+    V -->|yes| Q{"Is it the version<br/>already refused?"}
+    Q -->|yes| K
+    Q -->|no| L["Load"]
+    L --> S{"new size / current size<br/>below the ratio?"}
+    S -->|no| W["Swap in the new data"]
+    S -->|yes| X["Refuse: ErrSizeDrop<br/>remember the version"]
+    X --> K
+    F["ForceRefresh"] --> FL["Load"] --> W
+```
+
+The ratio does not apply to the initial load, since there is nothing to compare
+it with.
+
+## Beyond maps: Value
+
+Some data is not a single map: a struct of settings, a sorted slice, or several
+maps that must always change together. `Value` holds any type and works just like
+`Snapshot`, with `Load` in place of `Get`:
+
+```go
+// Topology combines two data sets that must be consistent with each other.
+type Topology struct {
+	Sites   map[string]Site
+	Devices map[string]Device
+}
+
+// Len is optional. It enables ReloadInfo.Len and WithMinRatio.
+func (t *Topology) Len() int { return len(t.Sites) + len(t.Devices) }
+
+// TopologySource implements snapx.ValueSource[*Topology].
+type TopologySource struct{ /* ... */ }
+
+func (s *TopologySource) Load(ctx context.Context) (*Topology, int64, error) { /* ... */ }
+func (s *TopologySource) Version(ctx context.Context) (int64, error)         { /* ... */ }
+```
+
+```go
+topology := snapx.NewValue("topology", &TopologySource{})
+group.Add(topology) // a Value goes into a Group like any Snapshot
+
+t := topology.Load() // call it once and use the result throughout
+site := t.Sites[t.Devices["dev-1"].SiteCode]
+```
+
+Two things to keep in mind:
+
+- **The value is shared and must be treated as immutable.** Every caller of
+  `Load` gets the same one. Never modify it: the source must return a new value
+  each time.
+- **Before the initial load, `Load` returns the zero value of `T`**, which is nil
+  for a pointer. After a successful `Start` this is no longer a concern.
+
+If your data is a plain map, prefer `Snapshot`: it is simpler to use and knows its
+own size.
+
 ## Using with ports and adapters
 
 In a hexagonal architecture, the domain should not know that snapx exists, and
@@ -506,10 +679,12 @@ a plain map, can stand in for the snapshot.
 | `WithTTL(d time.Duration)` | 1 minute | Interval between version checks. Values ≤ 0 are ignored. |
 | `WithLogger(l *slog.Logger)` | `slog.Default()` | Where loads and failures are logged. A nil logger is ignored. |
 | `WithOnReload(fn func(ReloadInfo))` | none | Hook called after every reload attempt. |
+| `WithMinRatio(r float64)` | not enforced | Refuses a reload that shrinks the data below `r` times its current size. Values outside `0 < r <= 1` are ignored. See [Guarding against partial data](#guarding-against-partial-data). |
 
 The hook is called after the initial load, after each later load, and after each
-version check that fails. It is not called when the version has not changed, nor
-for background failures caused by `ctx` being cancelled.
+version check that fails. It is not called when the version has not changed, when
+the source is still at a version already refused by `WithMinRatio`, nor for
+background failures caused by `ctx` being cancelled.
 
 It is a good place for metrics. This example uses the standard `expvar` package:
 
@@ -541,13 +716,15 @@ sites := snapx.New("sites", src,
 )
 ```
 
-On failure, `Len` and `Version` describe the data still in memory.
+On failure, `Len` and `Version` describe the data still in memory. For a `Value`,
+`Len` is -1 if the type has no `Len() int` method or nothing has been loaded yet.
 
 > [!IMPORTANT]
 > The hook runs **synchronously**, inside the update loop (or inside `Start`, for
 > the initial load). It must be fast and must not block: while it runs, no
 > further updates happen. For anything slow, hand the work off to another
-> goroutine.
+> goroutine. It must not call `Refresh` or `ForceRefresh` on the same snapshot,
+> since it would wait for itself.
 
 To watch how old the data is, `LastReload` returns the time of the last
 successful load. It does not advance when the version has not changed, so an old
@@ -565,6 +742,12 @@ value alone does not mean that something is wrong.
   for example behind a load balancer, the version may go back and forth. Each
   change causes a reload, possibly to older data. Point the source at a single
   replica.
+- **Partial data at a stable version.** With `WithMinRatio`, a refused version is
+  not loaded again. If the origin completes its data without changing the
+  version, only `ForceRefresh` picks it up.
+- **Separate reads.** Each reload is atomic, but `Get` and `Version` are two calls,
+  and a reload may happen between them. Data that must be read together belongs
+  in a single [`Value`](#beyond-maps-value).
 - **No restart.** Once `ctx` is done, the snapshot cannot be started again:
   `Start` returns `ErrAlreadyStarted`. Create a new one with `New`.
 
