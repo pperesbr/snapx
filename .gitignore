@@ -1,0 +1,17 @@
+# Binaries
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+/bin/
+
+# Coverage and profiles
+*.out
+coverage.*
+
+# macOS
+.DS_Store
+
+# Local notes
+docs/
