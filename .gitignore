@@ -13,5 +13,6 @@ coverage.*
 # macOS
 .DS_Store
 
-# Local notes
-docs/
+# Local notes: files in docs/ are private unless listed here
+docs/*
+!docs/decisions.md
