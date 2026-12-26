@@ -52,6 +52,7 @@ go test -race -run TestRefresh .  # a subset
 | `options.go` | `Option`, the `With...` functions and `ReloadInfo`. |
 | `group.go` | `Startable` and `Group`, which starts several items in order. |
 | `errors.go` | Exported errors. |
+| `site/index.html` | Bilingual (PT/EN) visual training, one static file with no build. Published to GitHub Pages by `.github/workflows/pages.yml`. Keep it in line with the API, like the README. |
 
 Tests: `snapshot_test.go` and `group_test.go` date from v0.1. `refresh_test.go`
 covers `Refresh`, `ForceRefresh` and `WithMinRatio`, `value_test.go` covers

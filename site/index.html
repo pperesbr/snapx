@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>snapx: treinamento visual · visual training</title>
+<meta name="description" content="Treinamento visual do snapx, snapshots em memória que se atualizam sozinhos, para Go. Visual training for snapx, auto-refreshing in-memory snapshots for Go.">
+<style>
+:root {
+  --ink: #14213D; --paper: #F6F4EE; --card: #FFFDF8; --line: #E2DCCF;
+  --muted: #3E4A5C; --teal: #1C7466; --teal-l: #5CC9B5; --teal-bg: #E3EFEC;
+  --navy: #0F1B2D; --navy-2: #18273D; --code: #E6E1D6; --red: #A63A26; --red-bg: #F6E3DE;
+  --amber: #E8B86B; --ghost: #5B5649;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html[lang="pt-BR"] .en, html[lang="en"] .pt { display: none !important; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 18px/1.6 var(--sans); }
+a { color: var(--teal); }
+code, pre { font-family: var(--mono); }
+p code, li code, td code { background: var(--teal-bg); padding: 1px 6px; border-radius: 6px; font-size: .9em; }
+h1, h2, h3 { line-height: 1.15; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: clamp(28px, 4vw, 40px); margin-bottom: 16px; }
+h3 { font-size: 21px; }
+
+/* header */
+header { position: sticky; top: 0; z-index: 10; background: rgba(15, 27, 45, .96); color: #F1EEE6; backdrop-filter: blur(6px); }
+.bar { max-width: 1160px; margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 24px; }
+.brand { font: 700 20px var(--mono); color: #F6F4EE; text-decoration: none; }
+nav { flex: 1; display: flex; gap: 18px; overflow-x: auto; scrollbar-width: none; }
+nav a { color: #BFCBD8; text-decoration: none; font-size: 15px; white-space: nowrap; }
+nav a:hover, nav a:focus-visible { color: #F6F4EE; }
+.lang { display: flex; border: 1px solid #3A4A63; border-radius: 999px; overflow: hidden; flex: none; }
+.lang button { background: none; border: 0; color: #BFCBD8; font: 600 14px var(--sans); padding: 6px 12px; cursor: pointer; }
+.lang button[aria-pressed="true"] { background: var(--teal-l); color: var(--navy); }
+
+/* layout */
+section { padding: 88px 24px; }
+section:nth-of-type(even) { background: #EFECE3; }
+.wrap { max-width: 1160px; margin: 0 auto; }
+.eyebrow { font: 700 13px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--teal); margin: 0 0 12px; }
+.lead { font-size: 20px; color: var(--muted); max-width: 820px; margin: 0 0 32px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: start; }
+.cols.wide { grid-template-columns: 3fr 2fr; }
+@media (max-width: 860px) { .cols, .cols.wide { grid-template-columns: 1fr; } }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+@media (max-width: 860px) { .cards { grid-template-columns: 1fr; } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+.card p { margin: 8px 0 0; color: var(--muted); }
+.num { font: 700 40px var(--sans); color: var(--teal); line-height: 1; }
+.note { border-left: 4px solid var(--teal); background: var(--teal-bg); padding: 14px 18px; border-radius: 0 12px 12px 0; margin: 24px 0 0; }
+.note.warn { border-color: var(--red); background: var(--red-bg); }
+
+/* hero */
+.hero { background: var(--navy); color: #F1EEE6; padding: 120px 24px 104px; }
+.hero h1 { font: 800 clamp(64px, 12vw, 148px)/1 var(--mono); color: #F6F4EE; margin: 8px 0 20px; }
+.hero .tag { font-size: clamp(22px, 3vw, 34px); max-width: 900px; margin: 0 0 32px; }
+.hero .eyebrow { color: var(--teal-l); }
+.pill { display: inline-block; font: 15px var(--mono); background: var(--navy-2); color: var(--code); padding: 10px 18px; border-radius: 999px; }
+.toc { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 48px; padding: 0; list-style: none; counter-reset: toc; }
+.toc li { counter-increment: toc; }
+.toc a { display: block; color: #E6E1D6; text-decoration: none; padding: 10px 14px; border: 1px solid #2A3A54; border-radius: 10px; font-size: 16px; }
+.toc a::before { content: counter(toc, decimal-leading-zero) "  "; color: var(--teal-l); font-family: var(--mono); }
+.toc a:hover, .toc a:focus-visible { border-color: var(--teal-l); }
+
+/* statement */
+.statement { background: var(--teal) !important; color: #F6F4EE; }
+.statement .eyebrow { color: #F6F4EE; }
+.statement .big { font: 800 clamp(34px, 5.4vw, 64px)/1.15 var(--sans); margin: 0 0 28px; }
+.statement .big span { display: block; }
+.statement p { font-size: 21px; color: #E3EFEC; max-width: 820px; margin: 0; }
+
+/* code */
+pre.code { background: var(--navy); color: var(--code); border-radius: 14px; padding: 22px 24px; overflow-x: auto; font-size: 15px; line-height: 1.6; margin: 0; position: relative; }
+.k { color: var(--teal-l); } .s { color: var(--amber); } .c { color: #8A97AB; } .f { color: #9CC4F0; }
+.copy { position: absolute; top: 10px; right: 10px; background: var(--navy-2); color: #BFCBD8; border: 1px solid #3A4A63; border-radius: 8px; font: 13px var(--sans); padding: 4px 10px; cursor: pointer; }
+.tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.tabs button { background: var(--card); border: 1px solid var(--line); color: var(--ink); border-radius: 999px; padding: 6px 16px; font: 600 15px var(--sans); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: #F6F4EE; border-color: var(--ink); }
+.callouts { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+.callouts li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.callouts b { color: var(--teal); }
+
+/* boxes and arrows */
+.node { background: var(--card); border: 2px solid var(--ink); border-radius: 14px; padding: 14px 16px; text-align: center; }
+.node b { display: block; font-size: 18px; }
+.node small { display: block; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 4px; }
+.node.accent { background: var(--teal); border-color: var(--teal); color: #F6F4EE; }
+.node.accent small { color: #E3EFEC; }
+.node.ink { background: var(--ink); border-color: var(--ink); color: #F6F4EE; }
+.node.ink small { color: #C9D3DF; }
+.node.ghost { background: transparent; border-style: dashed; border-color: #8A8475; color: var(--ghost); }
+.node.ghost small { color: var(--ghost); }
+.arrow { display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); font: 600 13px var(--mono); gap: 2px; }
+.arrow svg { width: 100%; height: 16px; }
+
+.model { display: grid; grid-template-columns: 1fr 72px 1fr 72px 1fr 72px 1fr; grid-template-rows: auto 64px auto; align-items: stretch; }
+.model .node { display: flex; flex-direction: column; justify-content: center; }
+.model .up { grid-column: 5; grid-row: 2; display: flex; justify-content: center; align-items: center; gap: 8px; color: var(--muted); font: 600 13px var(--mono); }
+.model .group { grid-column: 5; grid-row: 3; }
+.model .side { grid-column: 1 / 4; grid-row: 2 / 4; align-self: end; color: var(--muted); margin: 0; padding-right: 24px; }
+@media (max-width: 860px) {
+  .model { grid-template-columns: 1fr; grid-template-rows: none; gap: 6px; }
+  .model > * { grid-column: auto !important; grid-row: auto !important; }
+  .model .arrow svg { transform: rotate(90deg); height: 28px; width: 28px; }
+  .model .side { padding: 12px 0 0; order: 99; }
+}
+
+/* lifecycle */
+.timeline { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; position: relative; padding-top: 44px; }
+.timeline::before { content: ""; position: absolute; left: 0; right: 0; top: 14px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--teal) 0 18%, #C9C3B4 18% 100%); }
+.timeline .step { position: relative; }
+.timeline .step::before { content: ""; position: absolute; top: -40px; left: 18px; width: 20px; height: 20px; border-radius: 50%; background: var(--card); border: 4px solid var(--ink); }
+.timeline .step.ok::before { border-color: var(--teal); }
+.timeline .step.bad::before { border-color: var(--red); }
+.phase { display: flex; justify-content: space-between; color: var(--muted); font: 600 14px var(--sans); margin-bottom: 4px; }
+.getlane { margin-top: 20px; background: var(--teal-bg); border: 1px solid #C5DDD7; border-radius: 12px; padding: 14px 18px; }
+@media (max-width: 860px) {
+  .timeline { grid-template-columns: 1fr; padding: 0 0 0 40px; }
+  .timeline::before { left: 12px; right: auto; top: 0; bottom: 0; width: 6px; height: auto; background: #C9C3B4; }
+  .timeline .step::before { top: 22px; left: -40px; }
+  .phase { display: none; }
+}
+
+/* atomic swap */
+.swap { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
+.swap svg { width: 100%; height: auto; display: block; }
+.swap .state { transition: opacity .5s, stroke-dasharray .3s; }
+.swap .ptr { transition: opacity .45s ease; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.btn { background: var(--ink); color: #F6F4EE; border: 0; border-radius: 10px; padding: 10px 16px; font: 600 15px var(--sans); cursor: pointer; }
+.btn.alt { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+.btn.teal { background: var(--teal); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:focus-visible, .tabs button:focus-visible, .lang button:focus-visible, .opt:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+.status { margin-top: 14px; min-height: 28px; color: var(--muted); }
+
+/* table */
+table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--ink); color: #F6F4EE; font-size: 15px; }
+tr:last-child td { border-bottom: 0; }
+.yes { color: var(--teal); font-weight: 700; } .no { color: var(--red); font-weight: 700; }
+.scroll { overflow-x: auto; }
+
+/* simulator */
+.sim { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 860px) { .sim { grid-template-columns: 1fr; } }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.panel h3 { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.badge { font: 700 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; background: var(--teal-bg); color: var(--teal); }
+.badge.down { background: var(--red-bg); color: var(--red); }
+.badge.off { background: #E7E3D8; color: var(--ghost); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font: 600 17px var(--mono); }
+.panel .controls { margin-top: 16px; }
+.panel .btn { font-size: 14px; padding: 8px 12px; }
+.opts { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 16px; color: var(--muted); font-size: 15px; }
+.log { margin: 20px 0 0; padding: 0; list-style: none; background: var(--navy); color: var(--code); border-radius: 14px; font: 14px/1.5 var(--mono); max-height: 300px; overflow-y: auto; }
+.log li { padding: 8px 16px; border-bottom: 1px solid var(--navy-2); display: flex; gap: 12px; }
+.log li:first-child { background: var(--navy-2); }
+.log .tag { flex: none; width: 86px; font-weight: 700; }
+.log .t-ok { color: var(--teal-l); } .log .t-err { color: #F2A28F; } .log .t-info { color: #9CC4F0; } .log .t-skip { color: #8A97AB; }
+
+/* refresh rounds */
+.rounds { display: grid; grid-template-columns: 160px 1fr 1fr; gap: 14px 18px; align-items: stretch; }
+.rounds .lane { font: 700 13px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; }
+.rounds .node { text-align: left; }
+.rounds .empty { border: 0; }
+@media (max-width: 860px) { .rounds { grid-template-columns: 1fr; } .rounds .lane { margin-top: 10px; } .rounds .empty { display: none; } }
+
+/* flow steps */
+.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 0; counter-reset: st; }
+.steps li { counter-increment: st; position: relative; background: var(--card); border: 2px solid var(--ink); border-radius: 14px; padding: 16px 18px 16px 64px; }
+.steps li::before { content: counter(st); position: absolute; left: 18px; top: 14px; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: #F6F4EE; font: 700 16px/32px var(--sans); text-align: center; }
+.steps li + li { margin-top: 34px; }
+.steps li + li::after { content: ""; position: absolute; left: 50%; top: -34px; width: 2px; height: 30px; background: var(--ink); }
+.steps li.force { border-color: var(--teal); background: var(--teal); color: #F6F4EE; }
+.steps li.force::before { content: "!"; background: #F6F4EE; color: var(--teal); }
+.steps li.force code { background: rgba(255,255,255,.18); }
+
+/* ports */
+.ports svg { width: 100%; height: auto; max-width: 900px; display: block; margin: 0 auto; }
+
+/* quiz */
+.quiz { display: grid; gap: 18px; }
+.q { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+.q h3 { margin-bottom: 14px; }
+.opt { display: block; width: 100%; text-align: left; background: var(--paper); border: 2px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-top: 8px; font: 16px var(--sans); color: var(--ink); cursor: pointer; }
+.opt.right { border-color: var(--teal); background: var(--teal-bg); }
+.opt.wrong { border-color: var(--red); background: var(--red-bg); }
+.fb { margin: 12px 0 0; font-weight: 600; min-height: 1em; }
+.score { font: 700 18px var(--sans); color: var(--teal); }
+
+footer { background: var(--navy); color: #BFCBD8; padding: 56px 24px; }
+footer a { color: var(--teal-l); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="bar">
+    <a class="brand" href="#top">snapx</a>
+    <nav aria-label="Seções">
+      <a href="#problema"><span class="pt">Problema</span><span class="en">Problem</span></a>
+      <a href="#modelo"><span class="pt">Modelo</span><span class="en">Model</span></a>
+      <a href="#inicio"><span class="pt">Primeiros passos</span><span class="en">Quick start</span></a>
+      <a href="#ciclo"><span class="pt">Ciclo de vida</span><span class="en">Life cycle</span></a>
+      <a href="#simulador"><span class="pt">Simulador</span><span class="en">Simulator</span></a>
+      <a href="#refresh">Refresh</a>
+      <a href="#value">Value[T]</a>
+      <a href="#armadilhas"><span class="pt">Armadilhas</span><span class="en">Caveats</span></a>
+      <a href="#quiz">Quiz</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Idioma / Language">
+      <button type="button" data-set-lang="pt-BR" aria-pressed="true">PT</button>
+      <button type="button" data-set-lang="en" aria-pressed="false">EN</button>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- HERO -->
+<div class="hero">
+  <div class="wrap">
+    <p class="eyebrow"><span class="pt">Treinamento visual · v0.2.0</span><span class="en">Visual training · v0.2.0</span></p>
+    <h1>snapx</h1>
+    <p class="tag"><span class="pt">Dados de referência em memória, sempre atualizados. Para Go, só com a biblioteca padrão.</span><span class="en">Reference data in memory, always up to date. For Go, standard library only.</span></p>
+    <span class="pill">go get github.com/pperesbr/snapx</span>
+    <ol class="toc">
+      <li><a href="#problema"><span class="pt">O problema</span><span class="en">The problem</span></a></li>
+      <li><a href="#ideia"><span class="pt">A ideia</span><span class="en">The idea</span></a></li>
+      <li><a href="#modelo"><span class="pt">Modelo mental</span><span class="en">Mental model</span></a></li>
+      <li><a href="#inicio"><span class="pt">Primeiros passos</span><span class="en">Quick start</span></a></li>
+      <li><a href="#ciclo"><span class="pt">Ciclo de vida</span><span class="en">Life cycle</span></a></li>
+      <li><a href="#troca"><span class="pt">Troca atômica</span><span class="en">Atomic swap</span></a></li>
+      <li><a href="#versao"><span class="pt">A versão</span><span class="en">The version</span></a></li>
+      <li><a href="#source"><span class="pt">Escrevendo um Source</span><span class="en">Writing a Source</span></a></li>
+      <li><a href="#simulador"><span class="pt">Simulador</span><span class="en">Simulator</span></a></li>
+      <li><a href="#refresh"><span class="pt">Refresh sob demanda</span><span class="en">Refresh on demand</span></a></li>
+      <li><a href="#minratio">WithMinRatio</a></li>
+      <li><a href="#value">Value[T]</a></li>
+      <li><a href="#portas"><span class="pt">Portas e adaptadores</span><span class="en">Ports and adapters</span></a></li>
+      <li><a href="#opcoes"><span class="pt">Opções</span><span class="en">Options</span></a></li>
+      <li><a href="#armadilhas"><span class="pt">Armadilhas</span><span class="en">Caveats</span></a></li>
+      <li><a href="#quiz">Quiz</a></li>
+    </ol>
+  </div>
+</div>
+
+<!-- 1 PROBLEM -->
+<section id="problema">
+  <div class="wrap">
+    <p class="eyebrow">01 · <span class="pt">O problema</span><span class="en">The problem</span></p>
+    <h2><span class="pt">Consultar o banco a cada evento não escala</span><span class="en">Querying the database for every event does not scale</span></h2>
+    <p class="lead"><span class="pt">Serviços que processam eventos precisam enriquecer cada um com dados de referência: a que site pertence um dispositivo, em que plano está um usuário. Esses dados mudam pouco e são lidos o tempo todo.</span><span class="en">Services that process events need to enrich each one with reference data: which site a device belongs to, which plan a user is on. That data changes rarely and is read all the time.</span></p>
+    <div class="cards">
+      <div class="card"><h3><span class="pt">Latência</span><span class="en">Latency</span></h3><p><span class="pt">Cada evento espera uma ida ao banco.</span><span class="en">Every event waits for a round trip to the database.</span></p></div>
+      <div class="card"><h3><span class="pt">Vazão presa ao banco</span><span class="en">Throughput tied to the database</span></h3><p><span class="pt">O serviço só vai tão rápido quanto ele.</span><span class="en">The service is only as fast as the database.</span></p></div>
+      <div class="card"><h3><span class="pt">Banco fora, serviço fora</span><span class="en">Database down, service down</span></h3><p><span class="pt">Uma origem instável derruba quem depende dela.</span><span class="en">An unstable origin takes down whoever depends on it.</span></p></div>
+    </div>
+    <p class="note"><span class="pt">A resposta comum é um cache em memória, e cada time reescreve o mesmo código: carregar na subida, buscar mudanças, trocar os dados com segurança, sobreviver à origem fora do ar.</span><span class="en">The usual answer is an in-memory cache, and every team rewrites the same code: load at startup, poll for changes, swap the data safely, survive an unavailable origin.</span></p>
+  </div>
+</section>
+
+<!-- 2 IDEA -->
+<section id="ideia" class="statement">
+  <div class="wrap">
+    <p class="eyebrow">02 · <span class="pt">A ideia</span><span class="en">The idea</span></p>
+    <p class="big pt"><span>Carregue uma vez.</span><span>Leia da memória.</span><span>Recarregue só quando a versão mudar.</span></p>
+    <p class="big en"><span>Load once.</span><span>Read from memory.</span><span>Reload only when the version changes.</span></p>
+    <p><span class="pt">O snapx é esse cache, escrito uma vez: qualquer origem, qualquer tipo, leitura sem lock, resiliente a falhas e sem dependências.</span><span class="en">snapx is that cache, written once: any origin, any type, lock-free reads, resilient to failures and with no dependencies.</span></p>
+  </div>
+</section>
+
+<!-- 3 MODEL -->
+<section id="modelo">
+  <div class="wrap">
+    <p class="eyebrow">03 · <span class="pt">Modelo mental</span><span class="en">Mental model</span></p>
+    <h2><span class="pt">Três papéis e um Group</span><span class="en">Three roles and a Group</span></h2>
+    <p class="lead"><span class="pt">Cada origem tem um Source que sabe consultá-la. Cada Source alimenta um Snapshot. Quem usa só chama Get e não sabe de onde o dado veio.</span><span class="en">Each origin has a Source that knows how to query it. Each Source feeds a Snapshot. Consumers only call Get and know nothing about where the data came from.</span></p>
+    <div class="model" role="img" aria-label="Origem → Source → Snapshot → Consumidores (Get). O Group chama Start em cada Snapshot. / Origin → Source → Snapshot → Consumers (Get). The Group calls Start on each Snapshot.">
+      <div class="node"><b><span class="pt">Origem</span><span class="en">Origin</span></b><small>PostgreSQL, ClickHouse, <span class="pt">API HTTP, arquivo</span><span class="en">HTTP API, file</span></small></div>
+      <div class="arrow"><svg viewBox="0 0 72 16" aria-hidden="true"><path d="M2 8 H62" stroke="currentColor" stroke-width="2.5"/><path d="M60 2 L70 8 L60 14 Z" fill="currentColor"/></svg></div>
+      <div class="node"><b>Source</b><small><span class="pt">você escreve: Load e Version</span><span class="en">you write it: Load and Version</span></small></div>
+      <div class="arrow">Load<svg viewBox="0 0 72 16" aria-hidden="true"><path d="M2 8 H62" stroke="currentColor" stroke-width="2.5"/><path d="M60 2 L70 8 L60 14 Z" fill="currentColor"/></svg></div>
+      <div class="node accent"><b>Snapshot</b><small><span class="pt">cópia em memória, atualizada sozinha</span><span class="en">in-memory copy that updates itself</span></small></div>
+      <div class="arrow">Get<svg viewBox="0 0 72 16" aria-hidden="true"><path d="M2 8 H62" stroke="currentColor" stroke-width="2.5"/><path d="M60 2 L70 8 L60 14 Z" fill="currentColor"/></svg></div>
+      <div class="node"><b><span class="pt">Consumidores</span><span class="en">Consumers</span></b><small><span class="pt">seu código: só chama Get</span><span class="en">your code: only calls Get</span></small></div>
+      <p class="side"><span class="pt">Na subida do serviço, o Group chama Start de cada snapshot, em ordem, e para no primeiro erro, dizendo qual falhou.</span><span class="en">At startup, the Group calls Start on each snapshot, in order, and stops at the first error, naming the one that failed.</span></p>
+      <div class="up"><svg width="16" height="56" viewBox="0 0 16 56" aria-hidden="true"><path d="M8 54 V12" stroke="currentColor" stroke-width="2.5" stroke-dasharray="6 5"/><path d="M2 14 L8 2 L14 14 Z" fill="currentColor"/></svg>Start(ctx)</div>
+      <div class="node ink group"><b>Group</b><small><span class="pt">liga todos no startup</span><span class="en">starts them all at startup</span></small></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 QUICK START -->
+<section id="inicio">
+  <div class="wrap">
+    <p class="eyebrow">04 · <span class="pt">Primeiros passos</span><span class="en">Quick start</span></p>
+    <h2><span class="pt">Dois métodos e três linhas de ligação</span><span class="en">Two methods and three lines of wiring</span></h2>
+    <p class="lead"><span class="pt">Instale com <code>go get github.com/pperesbr/snapx</code>. Escreva o Source no seu app e ligue tudo no <code>main</code>.</span><span class="en">Install with <code>go get github.com/pperesbr/snapx</code>. Write the Source in your app and wire everything in <code>main</code>.</span></p>
+    <div class="cols wide">
+      <div>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" aria-selected="true" aria-controls="tab-source" id="t-source">1 · Source</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="tab-main" id="t-main">2 · main</button>
+        </div>
+        <div id="tab-source" role="tabpanel" aria-labelledby="t-source">
+<pre class="code"><code><span class="k">type</span> Sites <span class="k">struct</span>{ DB *sql.DB }
+
+<span class="c">// (1) cheap: called once per TTL</span>
+<span class="k">func</span> (s *Sites) <span class="f">Version</span>(ctx context.Context) (<span class="k">int64</span>, <span class="k">error</span>) {
+    <span class="k">var</span> v <span class="k">int64</span>
+    err := s.DB.QueryRowContext(ctx,
+        <span class="s">`SELECT max(updated_at_us) FROM sites`</span>).Scan(&amp;v)
+    <span class="k">return</span> v, err
+}
+
+<span class="c">// (2) everything, plus the version read BEFORE the data</span>
+<span class="k">func</span> (s *Sites) <span class="f">Load</span>(ctx context.Context) (<span class="k">map</span>[<span class="k">string</span>]Site, <span class="k">int64</span>, <span class="k">error</span>) {
+    v, err := s.Version(ctx)
+    <span class="k">if</span> err != <span class="k">nil</span> {
+        <span class="k">return</span> <span class="k">nil</span>, 0, err
+    }
+    m := <span class="f">make</span>(<span class="k">map</span>[<span class="k">string</span>]Site) <span class="c">// (3) a new map on every call</span>
+    <span class="c">// ... SELECT code, name FROM sites → m[code] = site</span>
+    <span class="k">return</span> m, v, <span class="k">nil</span>
+}</code></pre>
+        </div>
+        <div id="tab-main" role="tabpanel" aria-labelledby="t-main" hidden>
+<pre class="code"><code>sites := snapx.<span class="f">New</span>(<span class="s">"sites"</span>, &amp;Sites{DB: db}, <span class="c">// K and V are inferred</span>
+    snapx.<span class="f">WithTTL</span>(30*time.Second),
+)
+
+<span class="k">var</span> group snapx.Group
+group.<span class="f">Add</span>(sites, devices) <span class="c">// as many as you need</span>
+<span class="k">if</span> err := group.<span class="f">Start</span>(ctx); err != <span class="k">nil</span> {
+    log.Fatal(err) <span class="c">// snapx: start "sites": initial load: ...</span>
+}
+
+site, ok := sites.<span class="f">Get</span>(<span class="s">"LON"</span>) <span class="c">// from memory, no lock</span></code></pre>
+        </div>
+      </div>
+      <ul class="callouts">
+        <li><b>(1) Version</b> · <span class="pt">só a versão. Roda a cada TTL, então deve ser barata.</span><span class="en">only the version. It runs once per TTL, so keep it cheap.</span></li>
+        <li><b>(2) Load</b> · <span class="pt">tudo, com a versão lida antes dos dados ou na mesma consulta.</span><span class="en">everything, with the version read before the data or in the same query.</span></li>
+        <li><b>(3)</b> · <span class="pt">o map devolvido passa a ser do snapshot: monte um novo a cada chamada.</span><span class="en">the returned map belongs to the snapshot: build a new one on every call.</span></li>
+        <li><b>Start</b> · <span class="pt">bloqueia até a carga inicial. Se voltou nil, os dados estão lá.</span><span class="en">blocks until the initial load. If it returned nil, the data is there.</span></li>
+        <li><b>Get</b> · <span class="pt">antes do Start devolve o valor zero e false. Nunca panic.</span><span class="en">before Start it returns the zero value and false. Never panics.</span></li>
+      </ul>
+    </div>
+    <p class="note"><span class="pt">O Source não importa o snapx: basta ter os dois métodos.</span><span class="en">The Source does not import snapx: having the two methods is enough.</span></p>
+  </div>
+</section>
+
+<!-- 5 LIFE CYCLE -->
+<section id="ciclo">
+  <div class="wrap">
+    <p class="eyebrow">05 · <span class="pt">Ciclo de vida</span><span class="en">Life cycle</span></p>
+    <h2><span class="pt">Uma carga bloqueante, depois um loop barato</span><span class="en">One blocking load, then a cheap loop</span></h2>
+    <p class="lead"><span class="pt">Depois do Start, um loop em segundo plano consulta a versão a cada TTL (padrão: 1 minuto) e só recarrega se ela mudou.</span><span class="en">After Start, a background loop checks the version once per TTL (default: 1 minute) and reloads only if it changed.</span></p>
+    <div class="phase" aria-hidden="true"><span class="pt">Carga inicial</span><span class="en">Initial load</span><span class="pt">Loop em segundo plano, a cada TTL</span><span class="en">Background loop, once per TTL</span></div>
+    <ol class="timeline" style="list-style:none; margin:0">
+      <li class="step ok card"><h3>Start(ctx)</h3><p><span class="pt">Load completo. Se falhar, Start devolve o erro e pode ser chamado de novo.</span><span class="en">Full Load. If it fails, Start returns the error and may be called again.</span></p></li>
+      <li class="step card"><h3><span class="pt">tick: mesma versão</span><span class="en">tick: same version</span></h3><p><span class="pt">Só a consulta de Version. Nada a fazer.</span><span class="en">Only the Version query. Nothing to do.</span></p></li>
+      <li class="step ok card"><h3><span class="pt">tick: versão mudou</span><span class="en">tick: version changed</span></h3><p><span class="pt">Load e troca atômica dos dados.</span><span class="en">Load and an atomic swap of the data.</span></p></li>
+      <li class="step bad card"><h3><span class="pt">tick: falha</span><span class="en">tick: failure</span></h3><p><span class="pt">Mantém os dados atuais, loga e chama o gancho.</span><span class="en">Keeps the current data, logs and calls the hook.</span></p></li>
+      <li class="step card"><h3><span class="pt">ctx cancelado</span><span class="en">ctx cancelled</span></h3><p><span class="pt">O loop termina. Get segue servindo o último dado.</span><span class="en">The loop ends. Get keeps serving the last data.</span></p></li>
+    </ol>
+    <p class="getlane"><b>Get(key)</b> · <span class="pt">a qualquer momento, em paralelo, sem lock.</span><span class="en">at any time, in parallel, with no lock.</span></p>
+  </div>
+</section>
+
+<!-- 6 ATOMIC SWAP -->
+<section id="troca">
+  <div class="wrap">
+    <p class="eyebrow">06 · <span class="pt">Troca atômica</span><span class="en">Atomic swap</span></p>
+    <h2><span class="pt">Quem lê nunca vê dados pela metade</span><span class="en">Readers never see half-built data</span></h2>
+    <div class="cols">
+      <div>
+        <p class="lead" style="margin-bottom:16px"><span class="pt">O estado novo (dados, versão e data da carga) é montado inteiro fora do ponteiro. Só no fim um único Store atômico passa a apontar para ele. O antigo fica para o garbage collector.</span><span class="en">The new state (data, version and load time) is built entirely on the side. Only at the end does a single atomic Store point to it. The old one is left to the garbage collector.</span></p>
+        <p class="note"><span class="pt">Durante a recarga os dois estados existem ao mesmo tempo: preveja cerca do dobro da memória.</span><span class="en">During a reload both states exist at once: allow for about twice the memory.</span></p>
+      </div>
+      <div class="swap">
+        <svg viewBox="0 0 560 330" role="img" aria-labelledby="swap-title">
+          <title id="swap-title">Leitores → ponteiro atômico → estado em uso / Readers → atomic pointer → state in use</title>
+          <defs><marker id="ah" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#14213D"/></marker></defs>
+          <rect x="170" y="10" width="220" height="56" rx="12" fill="#14213D"/>
+          <text x="280" y="44" text-anchor="middle" fill="#F6F4EE" font-size="17" font-weight="700" font-family="system-ui, sans-serif">Get · Len · Version</text>
+          <path d="M280 66 V100" stroke="#14213D" stroke-width="3" marker-end="url(#ah)"/>
+          <rect x="190" y="112" width="180" height="50" rx="25" fill="#FFFDF8" stroke="#14213D" stroke-width="2.5"/>
+          <text x="280" y="143" text-anchor="middle" fill="#14213D" font-size="16" font-weight="700" font-family="ui-monospace, monospace">atomic.Pointer</text>
+          <path class="ptr" id="ptr-a" d="M250 162 Q 160 190 140 222" fill="none" stroke="#14213D" stroke-width="3" marker-end="url(#ah)"/>
+          <path class="ptr" id="ptr-b" d="M310 162 Q 400 190 420 222" fill="none" stroke="#14213D" stroke-width="3" marker-end="url(#ah)" opacity="0"/>
+          <g class="state" id="st-a">
+            <rect id="st-a-box" x="20" y="232" width="240" height="84" rx="14" fill="#1C7466" stroke="#1C7466" stroke-width="2.5"/>
+            <text id="st-a-t" x="140" y="266" text-anchor="middle" fill="#F6F4EE" font-size="18" font-weight="700" font-family="system-ui, sans-serif">v1</text>
+            <text id="st-a-d" x="140" y="292" text-anchor="middle" fill="#E3EFEC" font-size="14" font-family="system-ui, sans-serif"></text>
+          </g>
+          <g class="state" id="st-b" opacity="0">
+            <rect id="st-b-box" x="300" y="232" width="240" height="84" rx="14" fill="#F6F4EE" stroke="#8A8475" stroke-width="2.5" stroke-dasharray="8 6"/>
+            <rect id="st-b-bar" x="320" y="296" width="0" height="6" rx="3" fill="#1C7466"/>
+            <text id="st-b-t" x="420" y="266" text-anchor="middle" fill="#5B5649" font-size="18" font-weight="700" font-family="system-ui, sans-serif">v2</text>
+            <text id="st-b-d" x="420" y="288" text-anchor="middle" fill="#5B5649" font-size="14" font-family="system-ui, sans-serif"></text>
+          </g>
+        </svg>
+        <div class="controls">
+          <button class="btn teal" type="button" id="swap-go"><span class="pt">Recarregar</span><span class="en">Reload</span></button>
+          <button class="btn alt" type="button" id="swap-reset"><span class="pt">Reiniciar</span><span class="en">Reset</span></button>
+        </div>
+        <p class="status" id="swap-status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 VERSION -->
+<section id="versao">
+  <div class="wrap">
+    <p class="eyebrow">07 · <span class="pt">A versão</span><span class="en">The version</span></p>
+    <h2><span class="pt">Um número que muda quando os dados mudam</span><span class="en">A number that changes when the data changes</span></h2>
+    <p class="lead"><span class="pt">Qualquer int64 serve, por exemplo <code>max(updated_at)</code>. Ele não precisa crescer: o snapx recarrega sempre que a versão for diferente da que está em memória.</span><span class="en">Any int64 works, such as <code>max(updated_at)</code>. It does not have to grow: snapx reloads whenever the version differs from the one in memory.</span></p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th><span class="pt">Na origem</span><span class="en">At the origin</span></th><th>max(updated_at)</th><th><span class="pt">O snapx</span><span class="en">snapx</span></th></tr></thead>
+        <tbody>
+          <tr><td><span class="pt">Linha nova ou alterada</span><span class="en">New or changed row</span></td><td><span class="pt">sobe</span><span class="en">goes up</span></td><td class="yes"><span class="pt">recarrega</span><span class="en">reloads</span></td></tr>
+          <tr><td><span class="pt">Linha mais recente apagada</span><span class="en">Most recent row deleted</span></td><td><span class="pt">desce</span><span class="en">goes down</span></td><td class="yes"><span class="pt">recarrega</span><span class="en">reloads</span></td></tr>
+          <tr><td><span class="pt">Origem restaurada de um backup</span><span class="en">Origin restored from a backup</span></td><td><span class="pt">desce</span><span class="en">goes down</span></td><td class="yes"><span class="pt">recarrega</span><span class="en">reloads</span></td></tr>
+          <tr><td><span class="pt">Linha antiga apagada</span><span class="en">Older row deleted</span></td><td><span class="pt">não muda</span><span class="en">unchanged</span></td><td class="no"><span class="pt">não percebe: use soft delete ou ForceRefresh</span><span class="en">does not notice: use soft deletes or ForceRefresh</span></td></tr>
+          <tr><td><span class="pt">Nada mudou</span><span class="en">Nothing changed</span></td><td><span class="pt">não muda</span><span class="en">unchanged</span></td><td><span class="pt">só a consulta de Version</span><span class="en">only the Version query</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 8 WRITING A SOURCE -->
+<section id="source">
+  <div class="wrap">
+    <p class="eyebrow">08 · <span class="pt">Escrevendo um Source</span><span class="en">Writing a Source</span></p>
+    <h2><span class="pt">Três regras</span><span class="en">Three rules</span></h2>
+    <div class="cards">
+      <div class="card"><p class="num">1</p><h3 style="margin-top:12px"><span class="pt">Versão antes dos dados</span><span class="en">Version before the data</span></h3><p><span class="pt">Lida depois, ela pode incluir uma mudança que seus dados não têm, e essa mudança se perde. Lida antes, o pior caso é uma recarga a mais.</span><span class="en">Read afterwards, it may include a change your data lacks, and that change is lost. Read before, the worst case is one extra reload.</span></p></div>
+      <div class="card"><p class="num">2</p><h3 style="margin-top:12px"><span class="pt">Um map novo a cada Load</span><span class="en">A new map on every Load</span></h3><p><span class="pt">O map devolvido passa a pertencer ao snapshot. Não guarde referência a ele nem o altere: os leitores o usam sem lock.</span><span class="en">The returned map belongs to the snapshot. Keep no reference to it and never modify it: readers use it without locks.</span></p></div>
+      <div class="card"><p class="num">3</p><h3 style="margin-top:12px"><span class="pt">A mesma conta nos dois</span><span class="en">The same math in both</span></h3><p><span class="pt">Load e Version devem calcular a versão do mesmo jeito. Se discordarem, os dados recarregam a cada TTL.</span><span class="en">Load and Version must compute the version the same way. If they disagree, the data reloads on every TTL.</span></p></div>
+    </div>
+    <p class="note warn"><span class="pt">O snapx não impõe timeout. Uma consulta travada para as atualizações, então defina os seus com <code>context.WithTimeout</code>.</span><span class="en">snapx sets no timeouts. A hung query stalls the updates, so set your own with <code>context.WithTimeout</code>.</span></p>
+  </div>
+</section>
+
+<!-- 9 SIMULATOR -->
+<section id="simulador">
+  <div class="wrap">
+    <p class="eyebrow">09 · <span class="pt">Simulador</span><span class="en">Simulator</span></p>
+    <h2><span class="pt">Experimente as regras</span><span class="en">Try the rules</span></h2>
+    <p class="lead"><span class="pt">Mude a origem e veja o que o snapshot faz. O simulador segue as regras da v0.2.0, mas roda no navegador, sem Go.</span><span class="en">Change the origin and watch what the snapshot does. The simulator follows the rules of v0.2.0, but runs in the browser, without Go.</span></p>
+    <div class="sim">
+      <div class="panel">
+        <h3><span class="pt">Origem</span><span class="en">Origin</span> <span class="badge" id="o-badge"></span></h3>
+        <dl class="kv">
+          <dt><span class="pt">versão</span><span class="en">version</span></dt><dd id="o-ver"></dd>
+          <dt><span class="pt">itens</span><span class="en">items</span></dt><dd id="o-len"></dd>
+        </dl>
+        <div class="controls">
+          <button class="btn alt" type="button" data-act="change"><span class="pt">Alterar uma linha</span><span class="en">Change a row</span></button>
+          <button class="btn alt" type="button" data-act="halve"><span class="pt">Apagar metade</span><span class="en">Delete half</span></button>
+          <button class="btn alt" type="button" data-act="restore"><span class="pt">Restaurar backup</span><span class="en">Restore a backup</span></button>
+          <button class="btn alt" type="button" data-act="outage" id="b-outage"></button>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Snapshot <span class="badge" id="m-badge"></span></h3>
+        <dl class="kv">
+          <dt><span class="pt">versão</span><span class="en">version</span></dt><dd id="m-ver"></dd>
+          <dt>Len()</dt><dd id="m-len"></dd>
+          <dt>LastReload</dt><dd id="m-last"></dd>
+        </dl>
+        <div class="controls">
+          <button class="btn teal" type="button" data-act="start">Start(ctx)</button>
+          <button class="btn" type="button" data-act="tick"><span class="pt">Tick do TTL</span><span class="en">TTL tick</span></button>
+          <button class="btn" type="button" data-act="refresh">Refresh(ctx)</button>
+          <button class="btn" type="button" data-act="force">ForceRefresh(ctx)</button>
+        </div>
+        <div class="opts">
+          <label><input type="checkbox" id="o-ratio"> WithMinRatio(0.9)</label>
+          <label><input type="checkbox" id="o-auto"> <span class="pt">tick automático a cada 3 s</span><span class="en">automatic tick every 3 s</span></label>
+          <button class="btn alt" type="button" data-act="reset" style="padding:4px 12px; font-size:13px"><span class="pt">Reiniciar</span><span class="en">Reset</span></button>
+        </div>
+      </div>
+    </div>
+    <ol class="log" id="log" aria-live="polite" aria-label="Log"></ol>
+    <p class="note"><span class="pt">Roteiro sugerido: chame Refresh antes do Start; dê Start; altere uma linha e dê um tick; derrube a origem e dê um tick; ligue WithMinRatio, apague metade e chame Refresh duas vezes; aceite com ForceRefresh.</span><span class="en">Suggested script: call Refresh before Start; Start; change a row and tick; take the origin down and tick; turn on WithMinRatio, delete half and call Refresh twice; accept it with ForceRefresh.</span></p>
+  </div>
+</section>
+
+<!-- 10 REFRESH -->
+<section id="refresh">
+  <div class="wrap">
+    <p class="eyebrow">10 · <span class="pt">Refresh sob demanda</span><span class="en">Refresh on demand</span></p>
+    <h2><span class="pt">Mudou na origem? Não espere o TTL</span><span class="en">Changed at the origin? Don’t wait for the TTL</span></h2>
+    <p class="lead"><span class="pt">Se a origem avisa quando muda (uma mensagem NATS ou Kafka, um webhook, um LISTEN/NOTIFY), chame <code>Refresh(ctx)</code>. O snapx não depende de nenhum deles: o gatilho é do seu app. Mantenha o TTL como rede de segurança.</span><span class="en">If the origin tells you when it changes (a NATS or Kafka message, a webhook, a LISTEN/NOTIFY), call <code>Refresh(ctx)</code>. snapx depends on none of them: the trigger is up to your app. Keep the TTL as a safety net.</span></p>
+    <div class="rounds" role="img" aria-label="A chama Refresh e inicia a rodada 1. B, C e D chamam durante ela e esperam uma rodada extra, que lê os dados novos. / A calls Refresh and starts round 1. B, C and D call during it and wait for one extra round, which reads the new data.">
+      <div class="lane"><span class="pt">Quem chama</span><span class="en">Callers</span></div>
+      <div class="node"><b>A · Refresh(ctx)</b><small><span class="pt">inicia a rodada 1</span><span class="en">starts round 1</span></small></div>
+      <div class="node"><b>B, C, D · Refresh(ctx)</b><small><span class="pt">chegam durante a rodada 1: os dados acabaram de mudar</span><span class="en">arrive during round 1: the data has just changed</span></small></div>
+      <div class="lane"><span class="pt">Loop</span><span class="en">Loop</span></div>
+      <div class="node ink"><b><span class="pt">Rodada 1</span><span class="en">Round 1</span> · Version → Load</b><small><span class="pt">leu os dados antes da mudança</span><span class="en">read the data before the change</span></small></div>
+      <div class="node accent"><b><span class="pt">Rodada extra</span><span class="en">Extra round</span> · Version → Load</b><small><span class="pt">uma só, compartilhada por B, C e D</span><span class="en">just one, shared by B, C and D</span></small></div>
+      <div class="lane"><span class="pt">Resultado</span><span class="en">Result</span></div>
+      <div class="node ghost"><b><span class="pt">A recebe nil</span><span class="en">A gets nil</span></b></div>
+      <div class="node ghost"><b><span class="pt">B, C, D recebem nil, com o dado novo</span><span class="en">B, C, D get nil, with the new data</span></b></div>
+    </div>
+    <div class="cards" style="margin-top:28px">
+      <div class="card"><h3><span class="pt">Nunca em paralelo</span><span class="en">Never in parallel</span></h3><p><span class="pt">Tick e Refresh nunca carregam ao mesmo tempo.</span><span class="en">Ticks and Refresh never load at the same time.</span></p></div>
+      <div class="card"><h3><span class="pt">Nunca dado velho</span><span class="en">Never stale data</span></h3><p><span class="pt">Uma mudança feita antes da chamada sempre é considerada.</span><span class="en">A change made before the call is always taken into account.</span></p></div>
+      <div class="card"><h3><span class="pt">Contexto de quem chama</span><span class="en">The caller’s context</span></h3><p><span class="pt">Limita só a espera. A recarga usa o ctx do Start. Antes da carga inicial: ErrNotStarted.</span><span class="en">It limits only the wait. The reload uses the ctx of Start. Before the initial load: ErrNotStarted.</span></p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 11 MIN RATIO -->
+<section id="minratio">
+  <div class="wrap">
+    <p class="eyebrow">11 · WithMinRatio · ForceRefresh</p>
+    <h2><span class="pt">Proteção contra dados parciais</span><span class="en">Guarding against partial data</span></h2>
+    <div class="cols">
+      <div>
+        <p class="lead"><span class="pt">Às vezes a origem responde sem erro, mas com poucos dados, por exemplo enquanto uma tabela é reconstruída. <code>WithMinRatio(0.9)</code> recusa uma recarga que perca mais de 10% dos itens.</span><span class="en">Sometimes the origin answers without errors but with little data, for example while a table is being rebuilt. <code>WithMinRatio(0.9)</code> refuses a reload that loses more than 10% of the items.</span></p>
+<pre class="code"><code>sites := snapx.<span class="f">New</span>(<span class="s">"sites"</span>, src,
+    snapx.<span class="f">WithMinRatio</span>(0.9),
+)
+
+<span class="k">if</span> err := sites.<span class="f">Refresh</span>(ctx); errors.Is(err, snapx.ErrSizeDrop) {
+    <span class="c">// after confirming the drop is expected:</span>
+    err = sites.<span class="f">ForceRefresh</span>(ctx)
+}</code></pre>
+        <p class="note"><span class="pt">Não vale para a carga inicial nem quando o tamanho atual é zero.</span><span class="en">It does not apply to the initial load, nor when the current size is zero.</span></p>
+      </div>
+      <ol class="steps">
+        <li><span class="pt">A recarga encolhe demais: é <b>recusada</b>. Os dados atuais ficam, a recusa é logada e o gancho recebe <code>ErrSizeDrop</code>.</span><span class="en">The reload shrinks too much: it is <b>refused</b>. The current data stays, the refusal is logged and the hook gets <code>ErrSizeDrop</code>.</span></li>
+        <li><span class="pt">Enquanto a origem ficar na <b>mesma versão</b>, não carrega de novo: nem no tick, nem no Refresh, que devolve o mesmo <code>ErrSizeDrop</code>.</span><span class="en">While the origin stays at the <b>same version</b>, it does not load again: neither on a tick nor on Refresh, which returns the same <code>ErrSizeDrop</code>.</span></li>
+        <li><span class="pt">A <b>versão mudou</b>: os novos dados são avaliados normalmente.</span><span class="en">The <b>version changed</b>: the new data is evaluated as usual.</span></li>
+        <li class="force"><span class="pt">Queda legítima? <code>ForceRefresh(ctx)</code> carrega na hora, sem olhar a versão nem a razão.</span><span class="en">A legitimate drop? <code>ForceRefresh(ctx)</code> loads right away, ignoring the version and the ratio.</span></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- 12 VALUE -->
+<section id="value">
+  <div class="wrap">
+    <p class="eyebrow">12 · Value[T]</p>
+    <h2><span class="pt">Quando um map não basta</span><span class="en">When a map is not enough</span></h2>
+    <div class="cols wide">
+<pre class="code"><code><span class="k">type</span> Topology <span class="k">struct</span> {
+    Sites   <span class="k">map</span>[<span class="k">string</span>]Site
+    Devices <span class="k">map</span>[<span class="k">string</span>]Device
+}
+
+<span class="c">// Optional: enables ReloadInfo.Len and WithMinRatio</span>
+<span class="k">func</span> (t *Topology) <span class="f">Len</span>() <span class="k">int</span> {
+    <span class="k">return</span> <span class="f">len</span>(t.Sites) + <span class="f">len</span>(t.Devices)
+}
+
+topo := snapx.<span class="f">NewValue</span>(<span class="s">"topology"</span>, &amp;TopologySource{})
+group.<span class="f">Add</span>(topo)
+
+t := topo.<span class="f">Load</span>() <span class="c">// read once, use the result throughout</span>
+site := t.Sites[t.Devices[<span class="s">"dev-1"</span>].SiteCode]</code></pre>
+      <ul class="callouts">
+        <li><b><span class="pt">Para quê</span><span class="en">What for</span></b> · <span class="pt">vários conjuntos que mudam juntos, structs de configuração, slices ordenadas.</span><span class="en">several data sets that change together, settings structs, sorted slices.</span></li>
+        <li><b><span class="pt">Mesmas regras</span><span class="en">Same rules</span></b> · <span class="pt">Start, Refresh, ForceRefresh, opções e Group funcionam igual. O Source é um <code>ValueSource[T]</code>.</span><span class="en">Start, Refresh, ForceRefresh, options and Group work the same. The source is a <code>ValueSource[T]</code>.</span></li>
+        <li><b><span class="pt">Imutável</span><span class="en">Immutable</span></b> · <span class="pt">todos recebem o mesmo valor. Nunca o altere.</span><span class="en">every caller gets the same value. Never modify it.</span></li>
+        <li><b><span class="pt">Antes do Start</span><span class="en">Before Start</span></b> · <span class="pt">Load devolve o valor zero de T: nil para ponteiro.</span><span class="en">Load returns the zero value of T: nil for a pointer.</span></li>
+        <li><b><span class="pt">Dica</span><span class="en">Tip</span></b> · <span class="pt">para um map simples, prefira Snapshot.</span><span class="en">for a plain map, prefer Snapshot.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 13 PORTS -->
+<section id="portas">
+  <div class="wrap">
+    <p class="eyebrow">13 · <span class="pt">Portas e adaptadores</span><span class="en">Ports and adapters</span></p>
+    <h2><span class="pt">Só o main conhece o snapx</span><span class="en">Only main knows about snapx</span></h2>
+    <p class="lead"><span class="pt">O app declara a própria interface nos ports. Como interfaces em Go são satisfeitas por estrutura, <code>*snapx.Snapshot[string, Site]</code> já é um <code>Lookup[string, Site]</code>, sem adaptador.</span><span class="en">The app declares its own interface in its ports. Since Go interfaces are satisfied structurally, <code>*snapx.Snapshot[string, Site]</code> already is a <code>Lookup[string, Site]</code>, with no adapter.</span></p>
+    <div class="cols wide">
+      <div class="ports">
+        <svg viewBox="0 0 900 400" role="img" aria-labelledby="ports-title">
+          <title id="ports-title">main importa snapx, handlers e adapters/postgres. handlers importa ports e domain. adapters/postgres importa domain. / main imports snapx, handlers and adapters/postgres. handlers imports ports and domain. adapters/postgres imports domain.</title>
+          <defs><marker id="ph" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#14213D"/></marker></defs>
+          <g fill="none" stroke="#14213D" stroke-width="2.5">
+            <path d="M450 74 V112 M150 112 H750"/>
+            <path d="M150 112 V146" marker-end="url(#ph)"/><path d="M450 112 V146" marker-end="url(#ph)"/><path d="M750 112 V146" marker-end="url(#ph)"/>
+            <path d="M450 224 V262 M300 262 H600"/>
+            <path d="M300 262 V296" marker-end="url(#ph)"/><path d="M600 262 V296" marker-end="url(#ph)"/>
+            <path d="M750 224 V278 H650 V296" marker-end="url(#ph)"/>
+          </g>
+          <g font-family="system-ui, sans-serif" text-anchor="middle">
+            <rect x="350" y="10" width="200" height="64" rx="12" fill="#14213D"/>
+            <text x="450" y="38" font-size="18" font-weight="700" fill="#F6F4EE">main</text>
+            <text x="450" y="60" font-size="13" fill="#C9D3DF">composition root</text>
+            <rect x="50" y="160" width="200" height="64" rx="12" fill="#1C7466"/>
+            <text x="150" y="188" font-size="18" font-weight="700" fill="#F6F4EE">snapx</text>
+            <text x="150" y="210" font-size="13" fill="#E3EFEC">New, Group</text>
+            <rect x="350" y="160" width="200" height="64" rx="12" fill="#FFFDF8" stroke="#14213D" stroke-width="2"/>
+            <text x="450" y="188" font-size="18" font-weight="700" fill="#14213D">handlers</text>
+            <text x="450" y="210" font-size="13" fill="#3E4A5C">ports.Lookup</text>
+            <rect x="650" y="160" width="200" height="64" rx="12" fill="#FFFDF8" stroke="#14213D" stroke-width="2"/>
+            <text x="750" y="188" font-size="18" font-weight="700" fill="#14213D">adapters/postgres</text>
+            <text x="750" y="210" font-size="13" fill="#3E4A5C">SiteSource</text>
+            <rect x="200" y="310" width="200" height="64" rx="12" fill="#FFFDF8" stroke="#14213D" stroke-width="2"/>
+            <text x="300" y="338" font-size="18" font-weight="700" fill="#14213D">ports</text>
+            <text x="300" y="360" font-size="13" fill="#3E4A5C">Lookup[K, V]</text>
+            <rect x="500" y="310" width="200" height="64" rx="12" fill="#FFFDF8" stroke="#14213D" stroke-width="2"/>
+            <text x="600" y="338" font-size="18" font-weight="700" fill="#14213D">domain</text>
+            <text x="600" y="360" font-size="13" fill="#3E4A5C">Site, Event</text>
+          </g>
+        </svg>
+      </div>
+<pre class="code"><code><span class="k">package</span> ports
+
+<span class="k">type</span> Lookup[K <span class="k">comparable</span>, V <span class="k">any</span>] <span class="k">interface</span> {
+    <span class="f">Get</span>(key K) (V, <span class="k">bool</span>)
+    <span class="f">Len</span>() <span class="k">int</span>
+}
+
+<span class="c">// in tests, any map-backed fake works</span></code></pre>
+    </div>
+    <p class="note"><span class="pt">As setas são imports. Trocar a origem de um lookup é trocar o Source no main, e nada mais.</span><span class="en">Arrows are imports. Moving a lookup to another origin means changing the Source in main, and nothing else.</span></p>
+  </div>
+</section>
+
+<!-- 14 OPTIONS -->
+<section id="opcoes">
+  <div class="wrap">
+    <p class="eyebrow">14 · <span class="pt">Opções</span><span class="en">Options</span></p>
+    <h2><span class="pt">Todas opcionais</span><span class="en">All optional</span></h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th><span class="pt">Opção</span><span class="en">Option</span></th><th><span class="pt">Padrão</span><span class="en">Default</span></th><th><span class="pt">Para quê</span><span class="en">What for</span></th></tr></thead>
+        <tbody>
+          <tr><td><code>WithTTL(d)</code></td><td><span class="pt">1 minuto</span><span class="en">1 minute</span></td><td><span class="pt">Intervalo entre consultas de Version.</span><span class="en">Interval between Version checks.</span></td></tr>
+          <tr><td><code>WithLogger(l)</code></td><td><code>slog.Default()</code></td><td><span class="pt">Onde vão os logs de carga e falha.</span><span class="en">Where loads and failures are logged.</span></td></tr>
+          <tr><td><code>WithOnReload(fn)</code></td><td><span class="pt">nenhum</span><span class="en">none</span></td><td><span class="pt">Gancho a cada tentativa, com <code>ReloadInfo</code>: ideal para métricas.</span><span class="en">Hook on every attempt, with <code>ReloadInfo</code>: ideal for metrics.</span></td></tr>
+          <tr><td><code>WithMinRatio(r)</code></td><td><span class="pt">desligado</span><span class="en">off</span></td><td><span class="pt">Recusa recargas que encolhem os dados demais.</span><span class="en">Refuses reloads that shrink the data too much.</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note warn"><span class="pt">O gancho é síncrono: roda dentro do loop. Deve ser rápido, não pode bloquear e nunca deve chamar Refresh no mesmo snapshot, ou esperaria por si mesmo.</span><span class="en">The hook is synchronous: it runs inside the loop. It must be fast, must not block and must never call Refresh on the same snapshot, or it would wait for itself.</span></p>
+  </div>
+</section>
+
+<!-- 15 CAVEATS -->
+<section id="armadilhas">
+  <div class="wrap">
+    <p class="eyebrow">15 · <span class="pt">Armadilhas</span><span class="en">Caveats</span></p>
+    <h2><span class="pt">O que pode surpreender</span><span class="en">What can surprise you</span></h2>
+    <div class="cards">
+      <div class="card"><h3><span class="pt">Resolução da versão</span><span class="en">Version resolution</span></h3><p><span class="pt">Em segundos, uma mudança no mesmo segundo da carga pode passar. Use milissegundos ou microssegundos.</span><span class="en">In seconds, a change in the same second as a load can be missed. Use milliseconds or microseconds.</span></p></div>
+      <div class="card"><h3><span class="pt">Linhas antigas apagadas</span><span class="en">Older rows deleted</span></h3><p><span class="pt"><code>max(updated_at)</code> só percebe a remoção da mais recente. Use soft delete ou um contador.</span><span class="en"><code>max(updated_at)</code> only notices the most recent one. Use soft deletes or a counter.</span></p></div>
+      <div class="card"><h3><span class="pt">Réplicas com atraso</span><span class="en">Lagging replicas</span></h3><p><span class="pt">Atrasos diferentes fazem a versão oscilar e recarregar dado mais antigo. Aponte para uma réplica só.</span><span class="en">Different delays make the version oscillate and reload older data. Point at a single replica.</span></p></div>
+      <div class="card"><h3><span class="pt">Recusa em versão estável</span><span class="en">Refusal at a stable version</span></h3><p><span class="pt">Se a origem completar os dados sem mudar a versão, só ForceRefresh os traz.</span><span class="en">If the origin completes its data without changing the version, only ForceRefresh picks it up.</span></p></div>
+      <div class="card"><h3><span class="pt">Leituras separadas</span><span class="en">Separate reads</span></h3><p><span class="pt">Cada troca é atômica, mas Get e depois Version são duas leituras. O que precisa ser lido junto vai num Value.</span><span class="en">Each swap is atomic, but Get then Version are two reads. What must be read together belongs in a Value.</span></p></div>
+      <div class="card"><h3><span class="pt">Sem reinício</span><span class="en">No restart</span></h3><p><span class="pt">Depois que o ctx termina, Start devolve ErrAlreadyStarted. Crie outro com New.</span><span class="en">Once ctx is done, Start returns ErrAlreadyStarted. Create a new one with New.</span></p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 16 QUIZ -->
+<section id="quiz">
+  <div class="wrap">
+    <p class="eyebrow">16 · Quiz</p>
+    <h2><span class="pt">Teste o que ficou</span><span class="en">Check what stuck</span></h2>
+    <p class="score" id="score" aria-live="polite"></p>
+    <div class="quiz" id="quiz-list"></div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p style="font:700 22px var(--mono); color:#F6F4EE; margin:0 0 12px">snapx</p>
+    <p style="margin:0 0 8px"><span class="pt">Código, README e decisões de desenho:</span><span class="en">Code, README and design decisions:</span> <a href="https://github.com/pperesbr/snapx">github.com/pperesbr/snapx</a></p>
+    <p style="margin:0 0 8px"><span class="pt">Documentação da API:</span><span class="en">API documentation:</span> <a href="https://pkg.go.dev/github.com/pperesbr/snapx">pkg.go.dev/github.com/pperesbr/snapx</a></p>
+    <p style="margin:0">MIT · <span class="pt">conteúdo referente à v0.2.0</span><span class="en">content for v0.2.0</span></p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- language ----------
+  var root = document.documentElement;
+  function lang() { return root.lang === "en" ? "en" : "pt"; }
+  function setLang(l) {
+    root.lang = l;
+    document.querySelectorAll("[data-set-lang]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.setLang === l));
+    });
+    try { localStorage.setItem("snapx-lang", l); } catch (e) {}
+    document.title = l === "en" ? "snapx: visual training" : "snapx: treinamento visual";
+    renderAll();
+  }
+  function initialLang() {
+    var q = new URLSearchParams(location.search).get("lang");
+    if (q === "en" || q === "pt") return q === "en" ? "en" : "pt-BR";
+    try { var s = localStorage.getItem("snapx-lang"); if (s) return s; } catch (e) {}
+    return (navigator.language || "").toLowerCase().indexOf("pt") === 0 ? "pt-BR" : "en";
+  }
+  document.querySelectorAll("[data-set-lang]").forEach(function (b) {
+    b.addEventListener("click", function () { setLang(b.dataset.setLang); });
+  });
+  function T(pt, en) { return lang() === "en" ? en : pt; }
+
+  // ---------- code tabs and copy ----------
+  var tabs = document.querySelectorAll('[role="tab"]');
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      tabs.forEach(function (t) {
+        var on = t === tab;
+        t.setAttribute("aria-selected", String(on));
+        document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+      });
+    });
+  });
+  document.querySelectorAll("pre.code").forEach(function (pre) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "copy"; b.textContent = "copy";
+    b.addEventListener("click", function () {
+      var text = pre.querySelector("code").innerText;
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
+        b.textContent = T("copiado", "copied");
+      }, function () { b.textContent = T("falhou", "failed"); });
+      setTimeout(function () { b.textContent = "copy"; }, 1500);
+    });
+    pre.appendChild(b);
+  });
+
+  // ---------- atomic swap ----------
+  var swap = { step: 0, timer: null };
+  var $ = function (id) { return document.getElementById(id); };
+  function swapRender() {
+    var s = swap.step; // 0 idle, 1 building, 2 swapped
+    $("st-b").setAttribute("opacity", s === 0 ? "0" : "1");
+    $("st-b-bar").setAttribute("width", s === 1 ? "200" : "0");
+    $("st-b-bar").style.transition = s === 1 ? "width 1.6s linear" : "none";
+    $("ptr-a").setAttribute("opacity", s === 2 ? "0" : "1");
+    $("ptr-b").setAttribute("opacity", s === 2 ? "1" : "0");
+    var inUse = T("em uso pelos leitores", "in use by readers");
+    $("st-a-d").textContent = s === 2 ? T("o GC recolhe", "freed by the GC") : inUse;
+    $("st-b-d").textContent = s === 1 ? T("sendo montado, invisível", "being built, invisible") : inUse;
+    $("st-a-box").setAttribute("fill", s === 2 ? "#F6F4EE" : "#1C7466");
+    $("st-a-box").setAttribute("stroke", s === 2 ? "#8A8475" : "#1C7466");
+    $("st-a-box").setAttribute("stroke-dasharray", s === 2 ? "8 6" : "");
+    $("st-a-t").setAttribute("fill", s === 2 ? "#5B5649" : "#F6F4EE");
+    $("st-a-d").setAttribute("fill", s === 2 ? "#5B5649" : "#E3EFEC");
+    $("st-b-box").setAttribute("fill", s === 2 ? "#1C7466" : "#F6F4EE");
+    $("st-b-box").setAttribute("stroke", s === 2 ? "#1C7466" : "#8A8475");
+    $("st-b-box").setAttribute("stroke-dasharray", s === 2 ? "" : "8 6");
+    $("st-b-t").setAttribute("fill", s === 2 ? "#F6F4EE" : "#5B5649");
+    $("st-b-d").setAttribute("fill", s === 2 ? "#E3EFEC" : "#5B5649");
+    $("swap-status").textContent = [
+      T("Os leitores usam o estado v1.", "Readers use state v1."),
+      T("Load em andamento: v2 é montado ao lado. Os leitores continuam no v1, completo.", "Load in progress: v2 is built on the side. Readers stay on v1, complete."),
+      T("Um único Store: o ponteiro passa para o v2, com dados, versão e data juntos.", "A single Store: the pointer moves to v2, with data, version and time together.")
+    ][s];
+    $("swap-go").disabled = s !== 0;
+  }
+  $("swap-go").addEventListener("click", function () {
+    swap.step = 1; swapRender();
+    var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    swap.timer = setTimeout(function () { swap.step = 2; swapRender(); }, reduce ? 0 : 1800);
+  });
+  $("swap-reset").addEventListener("click", function () { clearTimeout(swap.timer); swap.step = 0; swapRender(); });
+
+  // ---------- simulator (mirrors the rules of snapx v0.2.0) ----------
+  var sim, autoTimer = null;
+  function simReset() {
+    sim = {
+      o: { version: 100, len: 1000, down: false },
+      m: { version: 0, len: 0, last: null, started: false, refused: null },
+      clock: 0, log: []
+    };
+  }
+  function log(kind, pt, en) {
+    sim.log.unshift({ kind: kind, pt: pt, en: en, at: sim.clock });
+    if (sim.log.length > 60) sim.log.pop();
+  }
+  function ratioOn() { return $("o-ratio").checked; }
+
+  // load replaces the data, or refuses it under WithMinRatio unless forced.
+  function load(force) {
+    if (sim.o.down) {
+      log("err", "Load falhou: origem fora do ar. Dados atuais mantidos.", "Load failed: origin down. Current data kept.");
+      return false;
+    }
+    var old = sim.m.len, size = sim.o.len;
+    if (!force && ratioOn() && old > 0 && size / old < 0.9) {
+      sim.m.refused = sim.o.version;
+      log("err", "Recusado (ErrSizeDrop): de " + old + " para " + size + " itens na versão " + sim.o.version + ". Versão guardada.",
+        "Refused (ErrSizeDrop): from " + old + " to " + size + " items at version " + sim.o.version + ". Version remembered.");
+      return false;
+    }
+    sim.m.version = sim.o.version; sim.m.len = size; sim.m.last = sim.clock; sim.m.refused = null;
+    log("ok", "Carregado: " + size + " itens, versão " + sim.m.version + ". Troca atômica.",
+      "Loaded: " + size + " items, version " + sim.m.version + ". Atomic swap.");
+    return true;
+  }
+  // round is one run of the update loop: the same for a tick and a Refresh.
+  function round(force) {
+    if (force) { load(true); return; }
+    if (sim.o.down) {
+      log("err", "Version falhou: origem fora do ar. Dados atuais mantidos.", "Version failed: origin down. Current data kept.");
+      return;
+    }
+    var v = sim.o.version;
+    if (sim.m.refused !== null && v === sim.m.refused && v !== sim.m.version) {
+      log("skip", "Versão " + v + " já recusada: nada carregado (Refresh devolve ErrSizeDrop).",
+        "Version " + v + " already refused: nothing loaded (Refresh returns ErrSizeDrop).");
+      return;
+    }
+    sim.m.refused = null;
+    if (v === sim.m.version) {
+      log("skip", "Mesma versão (" + v + "): nada a fazer.", "Same version (" + v + "): nothing to do.");
+      return;
+    }
+    log("info", "Versão mudou: " + sim.m.version + " → " + v + ". Load…", "Version changed: " + sim.m.version + " → " + v + ". Load…");
+    load(false);
+  }
+  var actions = {
+    start: function () {
+      if (sim.m.started) { log("err", "Start: ErrAlreadyStarted.", "Start: ErrAlreadyStarted."); return; }
+      log("info", "Start(ctx): carga inicial, bloqueante.", "Start(ctx): blocking initial load.");
+      if (load(true)) { sim.m.started = true; }
+      else { log("err", "Start devolveu o erro. Pode chamar de novo.", "Start returned the error. You may call it again."); }
+    },
+    tick: function () {
+      if (!sim.m.started) { log("skip", "Sem loop: Start ainda não teve sucesso.", "No loop: Start has not succeeded yet."); return; }
+      log("info", "Tick do TTL.", "TTL tick."); round(false);
+    },
+    refresh: function () {
+      if (!sim.m.started) { log("err", "Refresh: ErrNotStarted.", "Refresh: ErrNotStarted."); return; }
+      log("info", "Refresh(ctx).", "Refresh(ctx)."); round(false);
+    },
+    force: function () {
+      if (!sim.m.started) { log("err", "ForceRefresh: ErrNotStarted.", "ForceRefresh: ErrNotStarted."); return; }
+      log("info", "ForceRefresh(ctx): carrega sem olhar versão nem razão.", "ForceRefresh(ctx): loads ignoring the version and the ratio."); round(true);
+    },
+    change: function () {
+      sim.o.version += 1; sim.o.len += 1;
+      log("info", "Origem: uma linha alterada. Versão " + sim.o.version + ".", "Origin: a row changed. Version " + sim.o.version + ".");
+    },
+    halve: function () {
+      sim.o.version += 1; sim.o.len = Math.floor(sim.o.len / 2);
+      log("info", "Origem: metade das linhas apagadas (" + sim.o.len + " itens). Versão " + sim.o.version + ".",
+        "Origin: half of the rows deleted (" + sim.o.len + " items). Version " + sim.o.version + ".");
+    },
+    restore: function () {
+      sim.o.version -= 3; sim.o.len = 1000;
+      log("info", "Origem: backup restaurado. A versão desceu para " + sim.o.version + ".", "Origin: backup restored. The version went down to " + sim.o.version + ".");
+    },
+    outage: function () {
+      sim.o.down = !sim.o.down;
+      log(sim.o.down ? "err" : "info", sim.o.down ? "Origem fora do ar." : "Origem de volta.", sim.o.down ? "Origin down." : "Origin back up.");
+    },
+    reset: function () { simReset(); log("info", "Simulador reiniciado. Get antes do Start: valor zero, false.", "Simulator reset. Get before Start: zero value, false."); }
+  };
+  document.querySelectorAll("[data-act]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      sim.clock += 1; actions[b.dataset.act](); simRender();
+    });
+  });
+  $("o-ratio").addEventListener("change", function () {
+    log("info", ratioOn() ? "WithMinRatio(0.9) ligado." : "WithMinRatio desligado.", ratioOn() ? "WithMinRatio(0.9) on." : "WithMinRatio off.");
+    simRender();
+  });
+  $("o-auto").addEventListener("change", function () {
+    clearInterval(autoTimer); autoTimer = null;
+    if ($("o-auto").checked) autoTimer = setInterval(function () { sim.clock += 1; actions.tick(); simRender(); }, 3000);
+  });
+  function simRender() {
+    var o = sim.o, m = sim.m;
+    $("o-ver").textContent = o.version;
+    $("o-len").textContent = o.len;
+    $("o-badge").textContent = o.down ? T("fora do ar", "down") : T("no ar", "up");
+    $("o-badge").className = "badge" + (o.down ? " down" : "");
+    $("b-outage").textContent = o.down ? T("Religar origem", "Bring origin back") : T("Derrubar origem", "Take origin down");
+    $("m-ver").textContent = m.started ? m.version : "0";
+    $("m-len").textContent = m.len;
+    $("m-last").textContent = m.last === null ? T("zero (nunca)", "zero (never)") : T("passo ", "step ") + m.last;
+    $("m-badge").textContent = m.started ? (m.refused !== null ? T("recusou v", "refused v") + m.refused : T("rodando", "running")) : T("não iniciado", "not started");
+    $("m-badge").className = "badge" + (m.started ? (m.refused !== null ? " down" : "") : " off");
+    var tags = { ok: ["ok", "ok"], err: ["erro", "error"], info: ["info", "info"], skip: ["pula", "skip"] };
+    $("log").innerHTML = "";
+    sim.log.forEach(function (e) {
+      var li = document.createElement("li");
+      var tag = document.createElement("span");
+      tag.className = "tag t-" + e.kind;
+      tag.textContent = "#" + e.at + " " + (lang() === "en" ? tags[e.kind][1] : tags[e.kind][0]);
+      var msg = document.createElement("span");
+      msg.textContent = lang() === "en" ? e.en : e.pt;
+      li.appendChild(tag); li.appendChild(msg);
+      $("log").appendChild(li);
+    });
+  }
+
+  // ---------- quiz ----------
+  var QUIZ = [
+    { q: ["O que Get devolve antes do Start?", "What does Get return before Start?"],
+      o: [["Causa panic", "It panics"], ["O valor zero e false", "The zero value and false"], ["Bloqueia até a carga inicial", "It blocks until the initial load"]], a: 1,
+      w: ["O snapshot começa com um map vazio: nunca panic, nunca bloqueia.", "The snapshot starts with an empty map: it never panics or blocks."] },
+    { q: ["A versão foi de 120 para 100. O snapx recarrega?", "The version went from 120 to 100. Does snapx reload?"],
+      o: [["Não, só recarrega quando cresce", "No, it only reloads when it grows"], ["Sim, recarrega sempre que muda", "Yes, it reloads whenever it changes"], ["Devolve um erro", "It returns an error"]], a: 1,
+      w: ["Versão menor acontece ao apagar a linha mais recente ou restaurar um backup.", "A lower version happens when the latest row is deleted or a backup is restored."] },
+    { q: ["Cinco Refresh chegam durante uma recarga. Quantas cargas a mais?", "Five Refresh calls arrive during a reload. How many extra loads?"],
+      o: [["Cinco, uma por chamada", "Five, one per call"], ["Nenhuma: recebem o resultado atual", "None: they get the current result"], ["No máximo uma rodada extra, compartilhada", "At most one extra round, shared"]], a: 2,
+      w: ["A recarga em andamento pode ter lido os dados antes da mudança, então há uma rodada extra, compartilhada.", "The reload in progress may have read the data before the change, so there is one shared extra round."] },
+    { q: ["Como aceitar uma queda legítima recusada por WithMinRatio?", "How do you accept a legitimate drop refused by WithMinRatio?"],
+      o: [["Esperar o próximo TTL", "Wait for the next TTL"], ["ForceRefresh(ctx)", "ForceRefresh(ctx)"], ["Chamar Start de novo", "Call Start again"]], a: 1,
+      w: ["Na mesma versão o snapx não tenta de novo; ForceRefresh ignora a razão.", "At the same version snapx does not retry; ForceRefresh ignores the ratio."] },
+    { q: ["O que o gancho de WithOnReload nunca deve fazer?", "What must the WithOnReload hook never do?"],
+      o: [["Registrar métricas", "Record metrics"], ["Ler ReloadInfo.Err", "Read ReloadInfo.Err"], ["Chamar Refresh no mesmo snapshot", "Call Refresh on the same snapshot"]], a: 2,
+      w: ["O gancho roda dentro do loop: chamar Refresh ali esperaria por si mesmo.", "The hook runs inside the loop: calling Refresh there would wait for itself."] }
+  ];
+  var answers = QUIZ.map(function () { return null; });
+  function quizRender() {
+    var box = $("quiz-list"); box.innerHTML = "";
+    var L = lang() === "en" ? 1 : 0, right = 0, done = 0;
+    QUIZ.forEach(function (item, i) {
+      var card = document.createElement("div"); card.className = "q";
+      var h = document.createElement("h3"); h.textContent = (i + 1) + ". " + item.q[L]; card.appendChild(h);
+      item.o.forEach(function (opt, j) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "opt"; b.textContent = opt[L];
+        if (answers[i] !== null) {
+          if (j === item.a) b.className += " right";
+          else if (j === answers[i]) b.className += " wrong";
+          b.disabled = true;
+        }
+        b.addEventListener("click", function () { answers[i] = j; quizRender(); });
+        card.appendChild(b);
+      });
+      var fb = document.createElement("p"); fb.className = "fb";
+      if (answers[i] !== null) {
+        done++;
+        var ok = answers[i] === item.a; if (ok) right++;
+        fb.textContent = (ok ? T("Correto. ", "Correct. ") : T("Ainda não. ", "Not quite. ")) + item.w[L];
+        fb.style.color = ok ? "var(--teal)" : "var(--red)";
+      }
+      card.appendChild(fb);
+      box.appendChild(card);
+    });
+    $("score").textContent = done ? T("Acertos: ", "Score: ") + right + " / " + QUIZ.length : "";
+  }
+
+  function renderAll() { swapRender(); simRender(); quizRender(); }
+  simReset();
+  log("info", "Get antes do Start: valor zero, false. Comece pelo Start.", "Get before Start: zero value, false. Begin with Start.");
+  setLang(initialLang());
+})();
+</script>
+</body>
+</html>
