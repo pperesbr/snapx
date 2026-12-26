@@ -5,6 +5,9 @@ Generic auto-refreshing in-memory snapshots for Go.
 [![Go Reference](https://pkg.go.dev/badge/github.com/pperesbr/snapx.svg)](https://pkg.go.dev/github.com/pperesbr/snapx)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+**New here?** Take the [visual training](https://pperesbr.github.io/snapx/) (English and Portuguese),
+with diagrams, an interactive simulator and a quiz.
+
 - [Why](#why)
 - [Mental model](#mental-model)
 - [Install](#install)
